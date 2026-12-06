@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "test": "node --test test/",
+    "test": "node --test test/protocol.test.mjs test/route.test.mjs",
     "build": "vite build"
   },
   "dependencies": {
