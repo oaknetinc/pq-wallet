@@ -143,13 +143,113 @@ export const BUILT_IN_CHAINS = [
   },
 ];
 
-export function listChains(custom = []) {
-  const byId = new Map(BUILT_IN_CHAINS.map((chain) => [chain.id, chain]));
-  for (const chain of custom) byId.set(chain.id, chain);
+export const TEST_CHAINS = [
+  {
+    id: "eip155:11155111",
+    name: "Sepolia",
+    family: "evm",
+    chainId: 11155111,
+    symbol: "ETH",
+    decimals: 18,
+    rpc: "https://ethereum-sepolia-rpc.publicnode.com",
+    explorer: "https://sepolia.etherscan.io/tx/",
+    addressFormat: "evm",
+    network: "testnet",
+    faucets: [
+      { label: "Get Sepolia ETH", href: "https://sepolia-faucet.pk910.de/" },
+      { label: "Google Cloud faucet", href: "https://cloud.google.com/application/web3/faucet/ethereum/sepolia" },
+    ],
+    faucetNote: "Mine a little on the proof-of-work faucet, or sign in with Google. Paste the address above.",
+    pq: "hybrid",
+    pqNote: HYBRID,
+  },
+  {
+    id: "eip155:84532",
+    name: "Base Sepolia",
+    family: "evm",
+    chainId: 84532,
+    symbol: "ETH",
+    decimals: 18,
+    rpc: "https://base-sepolia-rpc.publicnode.com",
+    explorer: "https://sepolia.basescan.org/tx/",
+    addressFormat: "evm",
+    network: "testnet",
+    faucets: [
+      { label: "Get Base Sepolia ETH", href: "https://portal.cdp.coinbase.com/products/faucet" },
+    ],
+    faucetNote: "Coinbase asks you to sign in. This is the same EVM address as Sepolia.",
+    pq: "hybrid",
+    pqNote: HYBRID,
+  },
+  {
+    id: "bip122:signet",
+    name: "Bitcoin signet",
+    family: "bitcoin",
+    symbol: "sBTC",
+    decimals: 8,
+    rpc: "https://mempool.space/signet/api",
+    explorer: "https://mempool.space/signet/tx/",
+    addressFormat: "p2wpkh-test",
+    network: "testnet",
+    faucets: [
+      { label: "Get signet bitcoin", href: "https://bitcoinsignetfaucet.com/" },
+    ],
+    faucetNote: "Use the tb1 address above. These coins stay on signet.",
+    pq: "hybrid",
+    pqNote: "Signet settles with secp256k1. Payments carry ML-DSA-65. These coins stay on signet.",
+  },
+  {
+    id: "solana:devnet",
+    name: "Solana devnet",
+    family: "solana",
+    symbol: "SOL",
+    decimals: 9,
+    rpc: "https://api.devnet.solana.com",
+    explorer: "https://explorer.solana.com/tx/{tx}?cluster=devnet",
+    addressFormat: "solana",
+    network: "testnet",
+    faucets: [
+      { label: "Get devnet SOL", href: "https://faucet.solana.com" },
+    ],
+    faucetNote: "The public RPC airdrop is closed. Request SOL on the Solana faucet and paste the address above.",
+    pq: "hybrid",
+    pqNote: HYBRID,
+  },
+  {
+    id: "algorand:testnet",
+    name: "Algorand testnet",
+    family: "algorand",
+    symbol: "ALGO",
+    decimals: 6,
+    rpc: "https://testnet-api.algonode.cloud",
+    explorer: "https://testnet.explorer.perawallet.app/tx/",
+    addressFormat: "algorand",
+    network: "testnet",
+    faucets: [
+      { label: "Get test ALGO", href: "https://lora.algokit.io/testnet/fund" },
+    ],
+    faucetNote: "The dispenser asks you to pass a check. Paste the address above.",
+    pq: "hybrid",
+    pqNote: "This account is Ed25519. Testnet coins stay on Algorand testnet. Payments carry ML-DSA-65.",
+  },
+];
+
+export function listChains(custom = [], network = "mainnet") {
+  const built = network === "testnet" ? TEST_CHAINS : BUILT_IN_CHAINS;
+  const byId = new Map(built.map((chain) => [chain.id, chain]));
+  for (const chain of custom) {
+    if ((chain.network || "mainnet") === network) byId.set(chain.id, chain);
+  }
   return [...byId.values()];
 }
 
-export function parseCustomChain(input) {
+export function explorerTx(chain, hash) {
+  if (!chain.explorer || !hash) return "";
+  if (chain.explorer.includes("{tx}")) return chain.explorer.replaceAll("{tx}", hash);
+  return `${chain.explorer}${hash}`;
+}
+
+export function parseCustomChain(input, network = "mainnet") {
   const name = String(input.name ?? "").trim();
   const symbol = String(input.symbol ?? "").trim().toUpperCase();
   const rpc = String(input.rpc ?? "").trim();
@@ -176,6 +276,7 @@ export function parseCustomChain(input) {
     addressFormat: "evm",
     pq: "hybrid",
     pqNote: "Custom EVM chain. Settlement is secp256k1. Payments carry ML-DSA-65.",
+    network: network === "testnet" ? "testnet" : "mainnet",
     custom: true,
   };
 }

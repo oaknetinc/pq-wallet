@@ -1,11 +1,11 @@
 import { createPublicClient, createWalletClient, defineChain, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { getAddress, isAddress } from "viem";
-import { Address, NETWORK, selectUTXO, Transaction } from "@scure/btc-signer";
+import { Address, NETWORK, selectUTXO, TEST_NETWORK, Transaction } from "@scure/btc-signer";
 import { EsploraProvider } from "@scure/btc-signer/net.js";
 import { base32nopad } from "@scure/base";
 import { bytesToHex } from "./bytes.js";
-import { algorandAddress, chainAddress, classicalPublicKey } from "./hd.js";
+import { algorandAddress, bitcoinSigner, chainAddress, classicalPublicKey } from "./hd.js";
 import { signPayment } from "./protocol.js";
 import { inspectBitcoinPsbt } from "./route.js";
 
@@ -27,8 +27,12 @@ function browserFetch(input, init) {
   return fetch(input, init);
 }
 
+function bitcoinNetwork(chain) {
+  return chain.addressFormat === "p2wpkh-test" ? TEST_NETWORK : NETWORK;
+}
+
 function esplora(chain) {
-  return new EsploraProvider(browserFetch, chain.rpc);
+  return new EsploraProvider(browserFetch, chain.rpc, bitcoinNetwork(chain));
 }
 
 export async function validateRecipient(chain, address) {
@@ -40,7 +44,7 @@ export async function validateRecipient(chain, address) {
   }
   if (chain.addressFormat === "p2wpkh") {
     try {
-      Address(NETWORK).decode(to);
+      Address(bitcoinNetwork(chain)).decode(to);
     } catch {
       throw new Error("That is not a Bitcoin address.");
     }
@@ -134,7 +138,7 @@ async function sendBitcoin(account, chain, to, amount) {
     changeAddress: from,
   });
   if (!selected) throw new Error("Not enough bitcoin to cover the amount and the fee.");
-  selected.tx.sign(account.btc.privateKey);
+  selected.tx.sign(bitcoinSigner(account, chain).privateKey);
   selected.tx.finalize();
   const localNonce = readLocalNonce(chain.id);
   const receipt = signPayment(account, paymentFor(account, chain, to, amount, localNonce));
@@ -243,7 +247,7 @@ async function sendBitcoinRoute(account, chain, quote) {
   const localNonce = readLocalNonce(chain.id);
   const receipt = signPayment(account, routePayment(account, chain, quote, localNonce));
   const tx = Transaction.fromPSBT(checked.psbt);
-  tx.sign(account.btc.privateKey);
+  tx.sign(bitcoinSigner(account, chain).privateKey);
   tx.finalize();
   const txHash = await esplora(chain).sendTx(tx.hex);
   writeLocalNonce(chain.id, localNonce + 1n);

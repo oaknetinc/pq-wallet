@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { hexToBytes } from "../src/bytes.js";
 import { parseAmount, formatAmount } from "../src/amounts.js";
-import { parseCustomChain } from "../src/chains.js";
-import { accountFromMnemonic, addressFromPublicKey, slip10Ed25519 } from "../src/hd.js";
+import { listChains, parseCustomChain } from "../src/chains.js";
+import { accountFromMnemonic, addressFromPublicKey, chainAddress, slip10Ed25519 } from "../src/hd.js";
 import { paymentCommitment, signPayment, verifyPayment } from "../src/protocol.js";
 import { decryptMnemonic, encryptMnemonic } from "../src/vault.js";
 
@@ -13,6 +13,9 @@ const account = accountFromMnemonic(MNEMONIC);
 test("derives the published Ethereum and Bitcoin addresses", () => {
   assert.equal(addressFromPublicKey("evm", account.eth.uncompressed), "0x9858EfFD232B4033E47d90003D41EC34EcaEda94");
   assert.equal(addressFromPublicKey("p2wpkh", account.btc.compressed), "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu");
+  const signet = addressFromPublicKey("p2wpkh-test", account.btcTest.compressed);
+  assert.equal(signet, "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl");
+  assert.equal(chainAddress(account, listChains([], "testnet").find((item) => item.id === "bip122:signet")), signet);
 });
 
 test("follows the SLIP-0010 ed25519 vector", () => {
@@ -78,6 +81,10 @@ test("a custom chain stays an EVM chain with its own id", () => {
   });
   assert.equal(chain.id, "eip155:999");
   assert.equal(chain.addressFormat, "evm");
+  assert.equal(chain.network, "mainnet");
+  const testChain = parseCustomChain({ name: "Example", chainId: "999", symbol: "EX", decimals: "18", rpc: "https://rpc.example" }, "testnet");
+  assert.equal(listChains([testChain], "testnet").some((item) => item.id === "eip155:999"), true);
+  assert.equal(listChains([testChain], "mainnet").some((item) => item.id === "eip155:999"), false);
   assert.throws(() => parseCustomChain({ ...chain, rpc: "http://rpc.example", chainId: 7, symbol: "EX", decimals: 18, name: "Example" }));
 });
 

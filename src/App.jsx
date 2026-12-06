@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { generateMnemonic, validateMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english";
 import { formatAmount, parseAmount } from "./amounts.js";
-import { listChains, parseCustomChain } from "./chains.js";
+import { explorerTx, listChains, parseCustomChain } from "./chains.js";
 import { explainSendError, fetchBalance, sendNative, sendRoute, validateRecipient } from "./chainio.js";
 import { bytesToHex } from "./bytes.js";
 import { accountFromMnemonic, chainAddress } from "./hd.js";
@@ -13,6 +13,7 @@ import { decryptMnemonic, encryptMnemonic } from "./vault.js";
 const VAULT_KEY = "pq-wallet/vault";
 const CHAINS_KEY = "pq-wallet/chains";
 const RECEIPTS_KEY = "pq-wallet/receipts";
+const NETWORK_KEY = "pq-wallet/network";
 
 function readJson(key, fallback) {
   try {
@@ -35,6 +36,12 @@ export function App() {
   const [vault, setVault] = useState(() => readJson(VAULT_KEY, null));
   const [account, setAccount] = useState(null);
   const [screen, setScreen] = useState(() => (readJson(VAULT_KEY, null) ? "unlock" : "welcome"));
+  const [network, setNetwork] = useState(() => (localStorage.getItem(NETWORK_KEY) === "testnet" ? "testnet" : "mainnet"));
+
+  function chooseNetwork(next) {
+    localStorage.setItem(NETWORK_KEY, next);
+    setNetwork(next);
+  }
 
   function openAccount(mnemonic) {
     setAccount(accountFromMnemonic(mnemonic));
@@ -42,7 +49,7 @@ export function App() {
   }
 
   if (screen === "wallet" && account) {
-    return <Wallet account={account} onLock={() => { setAccount(null); setScreen(vault ? "unlock" : "welcome"); }} />;
+    return <Wallet account={account} network={network} onNetwork={chooseNetwork} onLock={() => { setAccount(null); setScreen(vault ? "unlock" : "welcome"); }} />;
   }
 
   return (
@@ -50,7 +57,8 @@ export function App() {
       <section className="card">
         {screen === "welcome" && (
           <Welcome
-            onCreate={() => setScreen("create")}
+            onPractice={() => { chooseNetwork("testnet"); setScreen("create"); }}
+            onCreate={() => { chooseNetwork("mainnet"); setScreen("create"); }}
             onRestore={() => setScreen("restore")}
           />
         )}
@@ -86,17 +94,18 @@ export function App() {
   );
 }
 
-function Welcome({ onCreate, onRestore }) {
+function Welcome({ onPractice, onCreate, onRestore }) {
   const [checking, setChecking] = useState(false);
   return (
     <>
       <p className="kicker">Post-quantum</p>
       <h1>PQ Wallet</h1>
       <p className="lede">
-        One ML-DSA-65 key signs every payment. The same words open Ethereum, Bitcoin, Solana, Algorand, and any EVM chain you add. A public bridge can move native coins between the chains that quote a route.
+        One ML-DSA-65 key signs every payment. Practice with Sepolia, Base Sepolia, Bitcoin signet, Solana devnet, and Algorand testnet. The same words also open the mainnet accounts.
       </p>
       <div className="stack">
-        <button className="button" type="button" onClick={onCreate}>Create a wallet</button>
+        <button className="button" type="button" onClick={onPractice}>Practice with testnet coins</button>
+        <button className="ghost" type="button" onClick={onCreate}>Create on mainnet</button>
         <button className="ghost" type="button" onClick={onRestore}>Restore with words</button>
         <button className="ghost" type="button" onClick={() => setChecking((value) => !value)}>
           {checking ? "Hide checker" : "Check a payment"}
@@ -276,9 +285,9 @@ function Unlock({ onUnlock }) {
   );
 }
 
-function Wallet({ account, onLock }) {
+function Wallet({ account, network, onNetwork, onLock }) {
   const [custom, setCustom] = useState(() => readJson(CHAINS_KEY, []));
-  const chains = useMemo(() => listChains(custom), [custom]);
+  const chains = useMemo(() => listChains(custom, network), [custom, network]);
   const [chainId, setChainId] = useState(chains[0].id);
   const [tab, setTab] = useState("send");
   const chain = chains.find((item) => item.id === chainId) ?? chains[0];
@@ -313,6 +322,20 @@ function Wallet({ account, onLock }) {
           <p className="kicker">ML-DSA-65</p>
           <button className="ghost" type="button" onClick={onLock}>Lock</button>
         </div>
+        <div className="modes">
+          <button className={network === "mainnet" ? "chip active" : "chip"} type="button" onClick={() => { onNetwork("mainnet"); setChainId(listChains(custom, "mainnet")[0].id); setTab("send"); }}>Mainnet</button>
+          <button className={network === "testnet" ? "chip active" : "chip"} type="button" onClick={() => { onNetwork("testnet"); setChainId(listChains(custom, "testnet")[0].id); setTab("send"); }}>Testnet</button>
+        </div>
+        {network === "testnet" && (
+          <>
+            <p className="banner">Testnet. These coins have no mainnet value.</p>
+            <ol className="steps">
+              <li>Copy the address.</li>
+              <li>Open Receive and get test coins from a faucet.</li>
+              <li>Send a small amount, then open the explorer link.</li>
+            </ol>
+          </>
+        )}
         <p className="identity">{account.pqAddress}</p>
         <div className="chips">
           {chains.map((item) => (
@@ -354,21 +377,18 @@ function Wallet({ account, onLock }) {
           />
         )}
         {tab === "receive" && (
-          <div className="panel">
-            <p className="small">Share this {chain.name} address. Incoming coins stay {chain.name}'s own asset. The next send from here carries ML-DSA-65. The post-quantum key is not the receive address.</p>
-            <p className="small muted">Settlement key: {chain.addressFormat === "solana" || chain.addressFormat === "algorand" ? "Ed25519" : "secp256k1"}.</p>
-          </div>
+          <Receive chain={chain} />
         )}
         {tab === "check" && <VerifyBox />}
         {tab === "add" && (
           <AddChain
+            network={network}
             onSave={(next) => {
-              const stored = listChains(custom).some((item) => item.id === next.id && !item.custom)
-                ? custom.filter((item) => item.id !== next.id).concat(next)
-                : custom.filter((item) => item.id !== next.id).concat(next);
+              const tagged = { ...next, network };
+              const stored = custom.filter((item) => item.id !== tagged.id).concat(tagged);
               localStorage.setItem(CHAINS_KEY, JSON.stringify(stored));
               setCustom(stored);
-              setChainId(next.id);
+              setChainId(tagged.id);
               setTab("send");
             }}
           />
@@ -378,7 +398,7 @@ function Wallet({ account, onLock }) {
           <ul>
             <li>ML-DSA-65 and SLH-DSA-SHA2-128s are derived from the seed with separate HKDF labels.</li>
             <li>EVM <code>m/44'/60'/0'/0/0</code></li>
-            <li>Bitcoin <code>m/84'/0'/0'/0/0</code></li>
+            <li>Bitcoin {network === "testnet" ? <code>m/84'/1'/0'/0/0</code> : <code>m/84'/0'/0'/0/0</code>}</li>
             <li>Solana <code>m/44'/501'/0'/0'</code></li>
             <li>Algorand <code>m/44'/283'/0'/0'/0'</code></li>
           </ul>
@@ -469,7 +489,7 @@ function SendForm({ account, chain, chains, balance, onSent }) {
     return (
       <div className="panel">
         <p className="ok">Sent on {chain.name}.</p>
-        {chain.explorer && <a href={`${chain.explorer}${done.txHash}`}>{done.txHash}</a>}
+        {chain.explorer && <a href={explorerTx(chain, done.txHash)}>{done.txHash}</a>}
         <ReceiptView receipt={{ ...done.receipt, txHash: done.txHash }} />
         <button className="ghost" type="button" onClick={() => setDone(null)}>New payment</button>
       </div>
@@ -526,12 +546,28 @@ function SendForm({ account, chain, chains, balance, onSent }) {
       <label className="field"><span>To</span><input value={to} autoComplete="off" spellCheck={false} onChange={(event) => setTo(event.target.value)} /></label>
       <label className="field"><span>Amount ({chain.symbol})</span><input inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} /></label>
       {error && <p className="error">{error}</p>}
+      {chain.network === "testnet" && balance === 0n && (
+        <p className="small">This address has no test coins yet. Open Receive and use a faucet. Leave enough for the network fee.</p>
+      )}
       <button className="button" type="submit" disabled={busy}>{busy ? "Finding a route…" : "Review"}</button>
     </form>
   );
 }
 
-function AddChain({ onSave }) {
+function Receive({ chain }) {
+  return (
+    <div className="panel">
+      <p className="small">Share this {chain.name} address. Incoming coins stay {chain.name}'s own asset. The next send from here carries ML-DSA-65. The post-quantum key is not the receive address.</p>
+      <p className="small muted">Settlement key: {chain.addressFormat === "solana" || chain.addressFormat === "algorand" ? "Ed25519" : "secp256k1"}.</p>
+      {chain.faucets?.map((item, index) => (
+        <a key={item.href} className={index === 0 ? "button" : "ghost"} href={item.href} target="_blank" rel="noreferrer">{item.label}</a>
+      ))}
+      {chain.faucetNote && <p className="small">{chain.faucetNote}</p>}
+    </div>
+  );
+}
+
+function AddChain({ onSave, network }) {
   const [form, setForm] = useState({ name: "", chainId: "", symbol: "", decimals: "18", rpc: "", explorer: "" });
   const [error, setError] = useState("");
 
@@ -542,7 +578,7 @@ function AddChain({ onSave }) {
   function submit(event) {
     event.preventDefault();
     try {
-      onSave(parseCustomChain(form));
+      onSave(parseCustomChain(form, network));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Check the chain.");
     }
@@ -550,7 +586,7 @@ function AddChain({ onSave }) {
 
   return (
     <form className="panel" onSubmit={submit}>
-      <p className="small">Any EVM chain. The wallet uses your existing EVM key and attaches ML-DSA-65 to each payment.</p>
+      <p className="small">{network === "testnet" ? "Any EVM testnet." : "Any EVM chain."} The wallet uses your existing EVM key and attaches ML-DSA-65 to each payment.</p>
       {[
         ["name", "Name"],
         ["chainId", "Chain ID"],

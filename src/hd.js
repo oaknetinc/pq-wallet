@@ -7,7 +7,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { HDKey } from "@scure/bip32";
 import { mnemonicToSeedSync } from "@scure/bip39";
 import { base32nopad, base58, bech32 } from "@scure/base";
-import { p2wpkh } from "@scure/btc-signer";
+import { p2wpkh, TEST_NETWORK } from "@scure/btc-signer";
 import { getAddress } from "viem";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import { slh_dsa_sha2_128s } from "@noble/post-quantum/slh-dsa.js";
@@ -68,8 +68,9 @@ export function solanaAddress(publicKey) {
   return base58.encode(publicKey);
 }
 
-export function bitcoinAddress(compressedPublicKey) {
-  const address = p2wpkh(compressedPublicKey).address;
+export function bitcoinAddress(compressedPublicKey, bitcoin = "main") {
+  const network = bitcoin === "test" ? TEST_NETWORK : undefined;
+  const address = p2wpkh(compressedPublicKey, network).address;
   if (!address) throw new Error("Could not derive a Bitcoin address.");
   return address;
 }
@@ -100,6 +101,7 @@ export function accountFromMnemonic(mnemonic, passphrase = "") {
   const root = HDKey.fromMasterSeed(bip39Seed);
   const ethNode = root.derive("m/44'/60'/0'/0/0");
   const btcNode = root.derive("m/84'/0'/0'/0/0");
+  const btcTestNode = root.derive("m/84'/1'/0'/0/0");
   const solSeed = slip10Ed25519(bip39Seed, "m/44'/501'/0'/0'");
   const algoSeed = slip10Ed25519(bip39Seed, "m/44'/283'/0'/0'/0'");
   const ethUncompressed = secp256k1.getPublicKey(ethNode.privateKey, false);
@@ -116,6 +118,10 @@ export function accountFromMnemonic(mnemonic, passphrase = "") {
       privateKey: btcNode.privateKey,
       compressed: btcNode.publicKey,
     },
+    btcTest: {
+      privateKey: btcTestNode.privateKey,
+      compressed: btcTestNode.publicKey,
+    },
     sol: { seed: solSeed, publicKey: solPublicKey },
     algo: { seed: algoSeed, publicKey: algoPublicKey },
   };
@@ -124,9 +130,14 @@ export function accountFromMnemonic(mnemonic, passphrase = "") {
 export function classicalPublicKey(account, chain) {
   if (chain.addressFormat === "evm") return account.eth.uncompressed;
   if (chain.addressFormat === "p2wpkh") return account.btc.compressed;
+  if (chain.addressFormat === "p2wpkh-test") return account.btcTest.compressed;
   if (chain.addressFormat === "solana") return account.sol.publicKey;
   if (chain.addressFormat === "algorand") return account.algo.publicKey;
   throw new Error("This chain has no address format.");
+}
+
+export function bitcoinSigner(account, chain) {
+  return chain.addressFormat === "p2wpkh-test" ? account.btcTest : account.btc;
 }
 
 export function chainAddress(account, chain) {
@@ -135,7 +146,8 @@ export function chainAddress(account, chain) {
 
 export function addressFromPublicKey(format, publicKey) {
   if (format === "evm") return evmAddress(publicKey);
-  if (format === "p2wpkh") return bitcoinAddress(publicKey);
+  if (format === "p2wpkh") return bitcoinAddress(publicKey, "main");
+  if (format === "p2wpkh-test") return bitcoinAddress(publicKey, "test");
   if (format === "solana") return solanaAddress(publicKey);
   if (format === "algorand") return algorandAddress(publicKey);
   throw new Error("Unknown address format.");

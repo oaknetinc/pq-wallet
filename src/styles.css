@@ -77,6 +77,11 @@ h1 {
   font-weight: 600;
 }
 
+a.button, a.ghost {
+  display: block;
+  text-decoration: none;
+}
+
 .button:disabled, .ghost:disabled { opacity: 0.45; cursor: default; }
 
 .ghost {
@@ -143,6 +148,28 @@ input:focus, textarea:focus, select:focus { border-color: #718056; }
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+
+.modes { display: flex; gap: 8px; margin-top: 14px; }
+
+.banner {
+  margin: 12px 0 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #3a3014;
+  color: var(--warn);
+  font-size: 13px;
+}
+
+.steps {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 13px;
+  display: grid;
+  gap: 4px;
+}
+
+a { color: var(--accent); }
 
 .chips {
   display: flex;
